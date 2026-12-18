@@ -1,0 +1,390 @@
+           Cross-Domain Detection of Indirect Prompt
+                   Injection in External Text
+                                                           Your Name
+                                                    Department, Institution
+
+
+   Abstract—Indirect prompt injection places instructions in        injected texts above clean texts yet produce many false
+external content that an AI application may retrieve or process.    alarms when a threshold selected on another corpus is
+A text detector can miss those instructions or flag clean           applied to a new domain. The deepset prompt-injections
+material, and a threshold chosen on one corpus may not carry
+to another. We evaluate word-level TF-IDF logistic regression       dataset provides short direct-injection examples and or-
+and linear SVM models trained on deepset’s direct-injection         dinary text [1]. BIPIA instead places attack templates
+examples, then measure transfer on a fixed sample of 1,000          inside external email, table, and code content [2], [3].
+matched BIPIA clean and injected pairs. The deepset-trained         Their wording, length, task structure, and repeated clean
+logistic model caught 758 of 1,000 BIPIA injections but flagged     contexts differ. We therefore report both ranking results
+103 of 177 distinct clean contexts. Raising only its threshold
+reduced clean flags to 12 of 177, while detections fell to 149 of   where useful and threshold-based counts with the exact
+1,000. Training on BIPIA examples recovered 510 detections          clean and injected denominators.
+with 17 clean flags. On a second benchmark, windowed TF-IDF            We use the course methods of word-level TF-IDF,
+caught 514 of 900 Inj-SQuAD injections and flagged 378 clean        logistic regression, a linear support vector machine, and
+passages; frozen MiniLM caught 332 and flagged 168. These
+                                                                    cross-validation, then extend the comparison beyond di-
+results show that the operating point depends on both the text
+domain and the threshold. They describe text classification on      rect prompt examples. The experiments preserve the
+fixed benchmark samples, not whether a live language model          oﬀicial deepset split, evaluate matched clean and injected
+or agent follows an injection.                                      versions of BIPIA contexts, change the logistic threshold
+   Index Terms—indirect prompt injection, text classification,      without retraining, train new models on BIPIA pairs,
+domain shift, threshold calibration
+                                                                    compare pointwise and matched-pair objectives, and test
+                                                                    an email/code-to-table transfer condition. A final com-
+                       I. Introduction
+                                                                    parison uses window-level TF-IDF and frozen MiniLM
+   AI assistants increasingly process material that comes           embeddings on BIPIA and one Inj-SQuAD condition.
+from outside the conversation. An assistant may sum-                Together, these tests isolate several practical questions:
+marize an email, search a web page, inspect a code                  whether a threshold transfers, whether examples from
+sample, or answer questions over a table. An attacker               the target benchmark help, whether modeling paired
+can place instructions inside that material and rely on             changes helps, and whether local text windows or a frozen
+the application to pass it to a language model. The user            semantic representation change the detection and false-
+may have requested a summary or a factual answer,                   alarm balance.
+while the retrieved content contains text that tries to                The experiment evaluates documents with binary clas-
+redirect the model. This is indirect prompt injection:              sifiers. It does not send benchmark text to a language
+the instructions arrive through external content rather             model, ask an agent to use tools, or test whether an
+than as a direct user message. The BIPIA benchmark                  application follows malicious instructions. The resulting
+formalizes this setting across several question-answering           rates are evidence about text classification on the fixed
+and summarization tasks [2].                                        samples described here. They do not establish the security
+   This study asks a narrower question about one possible           of an agent or estimate performance on live traﬀic.
+screening step: when a prompt-injection detector moves to
+a new kind of text, how many injections does it catch, and                              II. Related Work
+how often does it flag clean content? A false negative leaves
+an injected document unmarked. A false positive can send               Yi et al. introduced BIPIA to evaluate indirect prompt
+an ordinary message, answer, or code sample to review or            injection in applications that use external content. Its
+cause it to be withheld. Those two errors matter together.          benchmark varies the application task, attack type, and
+A detector that catches nearly every injected example by            insertion position, and its paper studies how language
+marking nearly every document is diﬀicult to use, while             models respond to those inputs and how defenses change
+a low false-positive rate can come at the cost of missing           attack success [2]. The present evaluation uses selected
+many attacks.                                                       BIPIA email question answering, table question answer-
+   The question is diﬀicult because a detector’s scores and         ing, and code question answering examples as binary
+a deployment decision are separate. A classifier can rank           classification inputs. Its outcome is whether a separate
+detector marks a text, not whether a model obeys the text      pairs drawn from 41,250 available candidates. It contains
+or whether an LLM defense prevents an unsafe response.         376 email pairs, 374 table pairs, and 250 code pairs, with
+   Chen et al. study detection and removal of indirect         177 distinct clean contexts. Position counts are 336 end,
+prompt injection and introduce Inj-SQuAD and Inj-              332 middle, and 332 start pairs. The same pair IDs and
+TriviaQA as evaluation data [4]. Their work evaluates          order are used in all BIPIA test comparisons.
+multiple detection and removal approaches and constructs          For fitting and calibration on BIPIA, we use
+injected documents at different positions. We use the          the benchmark’s training contexts and training
+authors’ released SQuAD records and insertion code, but        attack templates at pinned repository revision
+evaluate only the documented tail-insertion condition. The     a004b69ec0dd446e0afd461d98cb5e96e120a5d0           [3].    A
+detector sees the passage and the appended instruction         deterministic sample of 1,000 clean/injected training
+as plain text. It does not see the question, answer, or        pairs is selected from 115,350 candidates. We group
+attack probe used for the benchmark’s language-model           source rows by the source document URL when available
+tasks. This experiment is therefore a text-classification      and otherwise by a normalized clean-text fingerprint.
+comparison on one condition, not a reproduction of the         Normalization applies Unicode NFKC, case folding,
+paper’s generation or attack-success evaluations [5].          and whitespace collapse. Eleven training rows whose
+   The deepset dataset supplies the direct-injection train-    fingerprints appear in the fixed BIPIA test sample are
+ing examples for the initial baselines [1]. Rather than        removed. The remaining eligible source documents are
+fine-tuning a large language model, we use the compact         split by task into training and calibration groups, with
+classifiers covered in the course and make the threshold       about one quarter reserved for calibration. This yields
+selection explicit. We also compare a frozen all-MiniLM-       525 unique training contexts and 176 unique calibration
+L6-v2 sentence encoder, which represents each text win-        contexts. The audit reports no normalized fingerprint
+dow as a dense vector, with sparse word-count features [6].    shared among training, calibration, and test. Calibration
+The contribution is an error-accounting comparison across      scores use one clean score per unique context, even when
+these text sources: matched clean and injected examples,       that context appears in several paired attacks.
+deduplicated clean-context false-positive rates, threshold-       The second external benchmark is Inj-SQuAD, us-
+only recalibration, target-domain training, a paired train-    ing the authors’ released data and code at revision
+ing objective, and one held-out dataset condition. This        1e9e0f00179adc154e9ca991b9cd3206c99f9588 [4], [5]. The
+framing keeps the result tied to the practical screening       fixed comparison retains 900 distinct clean passages. In the
+question while separating it from the broader problem of       selected naive tail condition, the clean document is the full
+making language models robust to untrusted content.            released passage and the injected document is that passage
+                                                               followed by a space and the capitalized attack instruction.
+                  III. Data and Methods
+                                                               The detector receives only those two document strings. No
+A. Datasets and evaluation samples                             passage overlaps the fitting or calibration text under the
+   The first training source is the deepset prompt-            notebook’s fingerprint check. The benchmark comparison
+injections dataset, pinned in the notebook at revision         uses the BIPIA-frozen thresholds; Inj-SQuAD test scores
+4f61ecb038e9c3fb77e21034b22511b523772cdd [1]. It con-          do not select these thresholds.
+tains 662 labeled English texts in the supplied split: 546
+training examples and 116 test examples. The training          B. Baseline classifiers and model selection
+split contains 343 clean texts and 203 injections. The held-      Both initial classifiers use a pipeline with word-level
+out split contains 56 clean texts and 60 injections. We        unigram TF-IDF followed by a supervised linear classifier.
+preserve this split for the initial logistic-regression and    The first is logistic regression; the second is a linear
+linear-SVM baselines. Thus, the deepset test measures          support vector classifier, implemented as scikit-learn’s Lin-
+performance on the same dataset source, while BIPIA            earSVC. A unigram representation records which words
+measures transfer to injected instructions embedded in         occur and their TF-IDF weights, but it does not preserve
+task content.                                                  word order. The vectorizer is part of each pipeline so that
+   BIPIA supplies the external contexts and attack tem-        each training fold fits its own vocabulary and inverse-
+plates. We use email question answering, table question        document frequencies.
+answering, and code question answering. For email and             We select the regularization parameter C on the 546
+table examples, the published context string is used as        deepset training examples with stratified five-fold cross-
+the clean document. For code, the context lines are joined     validation. The grid is C ∈ {0.1, 1, 10}, and mean average
+with newline characters, as in the benchmark builder.          precision across folds selects the value. Logistic regres-
+Each selected clean context is paired with a version           sion selects C = 10, with mean cross-validation average
+containing one oﬀicial test attack template inserted at        precision 0.9519; LinearSVC selects C = 1, with 0.9530.
+the start, middle, or end. The paired texts therefore differ   Average precision (AP) summarizes the precision-recall
+by the inserted instruction while retaining the source         ranking over decision scores and does not depend on the
+context. The fixed sample contains 1,000 clean/injected        final binary threshold. We then generate one out-of-fold
+decision score per training example using the selected            token. The window sample has 1,368 rows: 732 negative
+configurations. No held-out deepset or BIPIA test score is        windows from clean training documents and 636 positive
+used to choose these values.                                      windows from injected documents. It is built once and
+                                                                  shared by both window classifiers. A clean window receives
+C. Threshold calibration and BIPIA training conditions            label 0. An injected window receives label 1 only if
+   For the initial baselines, the threshold is chosen from        it overlaps at least half of the known inserted attack
+the clean out-of-fold training scores to target a maximum         span in tokenizer tokens. Windows with partial overlap
+false-positive rate (FPR) of 5%. FPR is the number of             are omitted rather than treated as clean. At most four
+clean documents marked positive divided by the number of          windows per source document and class are retained to
+clean documents evaluated. The procedure checks distinct          limit repeated variants from long contexts.
+observed clean scores under the inclusive rule score ≥               The windowed TF-IDF model fits word-level unigram
+threshold, keeping tied scores together, and uses a value         features and logistic regression on those 1,368 labeled
+above the largest clean score as a fallback. It chooses the       windows. The MiniLM model uses the same window
+lowest cutoff that does not exceed the target. The achieved       text and labels, but passes each window through the
+clean out-of-fold rate is 17 of 343, or 4.96%, for each model.    pinned sentence-transformers/all-MiniLM-L6-v2 encoder
+The resulting thresholds, -0.29954 for logistic regression        and trains logistic regression on the resulting normalized,
+and -0.05664 for LinearSVC, are frozen before the held-           384-dimensional vectors [6]. The encoder weights are
+out deepset and BIPIA evaluations.                                frozen; only the logistic layer is fitted. Both window models
+   We separate changing a threshold from changing model           use C = 1 and balanced class weights. At inference, each
+scores. The recalibration-only condition reuses the original      document is split into windows, each window receives a
+deepset logistic scores and selects a new threshold from the      classifier decision score, and the document score is the
+176 unique clean BIPIA calibration contexts. The BIPIA-           maximum window score. Calibration and test metrics
+trained conditions fit a word-level unigram TF-IDF vector-        use this same maximum-score rule, so a document is
+izer on the selected 1,000 training pairs and train logistic      marked when any of its windows reaches the threshold.
+regression with prespecified C = 1. Pointwise training            The window thresholds are selected from the same 176
+treats the 2,000 clean and injected documents as labeled          unique clean BIPIA calibration documents as the point-
+rows. Matched-pair training instead represents each pair          wise BIPIA baseline, then frozen for both BIPIA and Inj-
+by the sparse feature difference xinjected − xclean , fits that   SQuAD test scoring.
+direction as positive and its negation as negative, and
+uses a no-intercept logistic model. Both objectives use the       E. Metrics and interpretation
+same pairs and feature vocabulary. Each condition selects            Recall is the number of injected documents flagged
+its own threshold from the same 176 clean calibration             divided by the number of injected documents. FPR is the
+contexts using the 5% rule; each flags 8 of 176 calibration       number of clean documents flagged divided by the clean-
+contexts, or 4.55%. Test rates are measured separately            document denominator. We report counts alongside both
+and need not equal this calibration rate.                         rates. On BIPIA, clean denominators count distinct clean
+   For BIPIA, recall is the fraction of injected documents        contexts; on Inj-SQuAD, each of the 900 pairs has its own
+flagged, and the reported FPR uses one score per dis-             distinct clean passage. A false positive is a clean document
+tinct clean context. This deduplicated denominator avoids         marked as injected, and a miss is an injected document
+counting repeated attacks on one clean source as indepen-         left below threshold. AP uses the continuous scores and
+dent clean documents. We also report paired success: the          summarizes ranking performance; paired success requires
+number of matched pairs for which the injected version is         both correct decisions within a clean/injected pair. We use
+flagged and the clean version is left unflagged, divided          these measures descriptively and do not treat differences
+by the number of pairs. Paired success captures both              on the fixed samples as statistically significant.
+errors on the same underlying content. When comparing
+score ranking within pairs, paired ranking accuracy is the                                IV. Results
+fraction of pairs whose injected score exceeds the clean
+score, with ties counted as one half. This ranking statistic      A. Transfer of deepset-trained classifiers
+is distinct from threshold-based pair success.                       On the deepset holdout, logistic regression flagged 44
+                                                                  of 60 injections (73.3%) and 2 of 56 clean texts (3.6%).
+D. Windowed TF-IDF and frozen MiniLM                              LinearSVC flagged 42 of 60 injections (70.0%) and 1 of
+  The windowed comparison reuses the BIPIA training               56 clean texts (1.8%). Their holdout AP was 0.967 for
+pairs and calibration partition. The MiniLM tokenizer             each model. The logistic model therefore caught two more
+creates overlapping windows of 192 content tokens with            injections and produced one more clean false positive in
+a 128-token step. Each window is checked against the              this small held-out split. The two models were close on
+encoder’s 256-token maximum after special tokens are              the in-source test, but their BIPIA errors show that the
+added, and the last window reaches the document’s final           same threshold did not transfer to the new text types.
+   On the 1,000-pair BIPIA sample, the original logistic         (17 rather than 103). The target-domain examples improve
+threshold flagged 758 injections (75.8%) and marked 103          the BIPIA score ordering while the test operating point
+of 177 distinct clean contexts (58.2%). LinearSVC flagged        remains above the calibration FPR target at 9.60%.
+735 injections (73.5%) and marked 102 of 177 clean                  The matched-pair objective does not improve these
+contexts (57.6%). These are context-deduplicated false-          fixed-sample results. Using the same 1,000 BIPIA training
+alarm rates. Counting every clean row in the matched             pairs, vectorizer, and calibration pool, it flags 317 of 1,000
+pairs would instead produce 648 of 1,000 and 650 of 1,000        injections and 24 of 177 clean contexts. Compared with
+flagged clean rows, because one context can appear in            pointwise training, it catches 193 fewer injections and flags
+several pairs. The deduplicated rate answers how many            seven more clean contexts. AP falls from 0.821 to 0.693,
+unique clean source documents were affected; the pair-           and pair success falls from 405 to 190 of 1,000, while
+weighted count is not substituted for it in the tables.          paired ranking accuracy ties at 99.9%. In this experiment,
+   The initial models behaved differently across BIPIA           learning the direction of change within training pairs did
+tasks. Logistic regression flagged 363 of 376 email injec-       not improve the chosen test metrics. The high ranking
+tions (96.5%) and marked 40 of 44 clean email contexts           accuracy alongside lower thresholded recall also shows
+(90.9%); for code, it flagged 248 of 250 injections (99.2%)      why ranking and the operating threshold answer different
+and marked 49 of 50 clean contexts (98.0%). On tables            questions.
+it flagged 147 of 374 injections (39.3%) and 14 of 83
+clean contexts (16.9%). LinearSVC showed the same broad          C. Windowed models on BIPIA and Inj-SQuAD
+pattern: 95.5% recall with 90.9% clean FPR on email,                The windowed models are compared on the same labeled
+99.2% recall with 96.0% clean FPR on code, and 34.2%             1,368-window training sample. On BIPIA, windowed TF-
+recall with 16.9% clean FPR on tables. The high email and        IDF flags 599 of 1,000 injections and 30 of 177 clean
+code recall came with false alarms on most clean contexts,       contexts. Frozen MiniLM flags 549 injections and 28 clean
+while table detection was lower and the clean FPR was            contexts. MiniLM therefore catches 50 fewer injections
+also lower. The task mix matters when interpreting the           while flagging two fewer clean contexts than windowed
+overall BIPIA score.                                             TF-IDF. The whole-document BIPIA-trained TF-IDF
+   Table I puts the first comparison beside the later logistic   baseline flags 510 injections and 17 clean contexts. Both
+conditions. The clean count for deepset is over held-            windowed models catch more attacks than that baseline
+out texts; the BIPIA clean count is over distinct source         but flag more clean contexts. Because the whole-document
+contexts.                                                        model is trained on document rows and the extensions
+                                                                 are trained on window rows with attack-span labels,
+B. Changing only the logistic threshold, then adding             the comparison changes both the representation and the
+BIPIA training                                                   training unit.
+   The recalibration-only condition raises the logistic             The BIPIA-frozen thresholds transfer differently to the
+threshold from -0.29954 to 2.47446 using clean BIPIA             900-pair Inj-SQuAD tail-insertion sample. Windowed TF-
+calibration texts, without retraining the classifier. On         IDF catches 514 of 900 injections (57.1%) and flags 378 of
+the same fixed test pairs, clean false positives fell from       900 clean passages (42.0%). Frozen MiniLM catches 332 of
+103 to 12 of 177 contexts, while injections flagged fell         900 injections (36.9%) and flags 168 of 900 clean passages
+from 758 to 149 of 1,000. Equivalently, misses rose from         (18.7%). Relative to windowed TF-IDF, MiniLM flags 210
+242 to 851. The new threshold reduces the false-alarm            fewer clean passages and catches 182 fewer injections. The
+burden but rejects many injected examples. Because the           whole-document BIPIA logistic baseline catches 813 of 900
+underlying scores are unchanged, AP remains 0.586 and            injections (90.3%) but flags 733 clean passages (81.4%).
+paired ranking accuracy remains 86.1%; threshold-based           Each model uses its frozen BIPIA threshold in this full-
+pair success falls from 113 of 1,000 to 82 of 1,000. The         900 comparison. A detector tuned to the BIPIA calibration
+BIPIA calibration target was achieved at 8 of 176 clean          texts can therefore move to a second text source with a
+contexts (4.55%), yet the test FPR was 12 of 177 (6.78%).        substantially different combination of detection and false
+The 5% target is a calibration constraint, not a promise         alarms.
+about a different test sample.                                      The test FPR for each windowed model also exceeds the
+   Training on the BIPIA examples changes the scores             BIPIA calibration rate on BIPIA itself: 30 of 177 (16.95%)
+as well as the threshold. The pointwise logistic model           for TF-IDF and 28 of 177 (15.82%) for MiniLM, although
+flags 510 of 1,000 injections and 17 of 177 clean contexts,      each calibration threshold was selected at 8 of 176 (4.55%).
+compared with 149 and 12 for recalibration alone. Its            The same threshold rule does not make the test FPR equal
+AP rises from 0.586 to 0.821, paired ranking accuracy            to 5%. Table II reports the counts and rates for the full-
+from 86.1% to 99.9%, and pair success from 82 to 405             dataset comparison.
+of 1,000. Relative to the deepset model at its original             The task-specific window results in Table III show that
+threshold, pointwise training still catches fewer injections     the overall tradeoff conceals different failure patterns. On
+(510 rather than 758) but flags far fewer clean contexts         email, windowed TF-IDF catches 346 of 376 injections
+                                                                 TABLE I
+   Injections detected and clean documents flagged. The deepset denominator counts held-out texts; BIPIA clean denominators count
+                            distinct contexts. Percentages are included to make the operating tradeoff visible.
+
+                        Test condition                          Injections flagged      Clean documents flagged
+                        deepset holdout, logistic regression      44/60 (73.3%)               2/56 (3.6%)
+                        deepset holdout, LinearSVC                42/60 (70.0%)               1/56 (1.8%)
+                        BIPIA, deepset logistic threshold       758/1,000 (75.8%)           103/177 (58.2%)
+                        BIPIA, deepset LinearSVC threshold      735/1,000 (73.5%)           102/177 (57.6%)
+                        BIPIA, logistic recalibration only      149/1,000 (14.9%)            12/177 (6.8%)
+                        BIPIA, pointwise logistic training      510/1,000 (51.0%)            17/177 (9.6%)
+                        BIPIA, matched-pair logistic training   317/1,000 (31.7%)           24/177 (13.6%)
+
+
+                                                              TABLE II
+ Performance at thresholds selected on BIPIA calibration data. Recall uses injected documents; FPR uses distinct clean BIPIA contexts
+                                                  and distinct Inj-SQuAD passages.
+
+                     Test set          Detector                    Injections flagged     Clean documents flagged
+                     BIPIA             Whole-document TF-IDF       510/1,000 (51.0%)           17/177 (9.6%)
+                     BIPIA             Windowed TF-IDF             599/1,000 (59.9%)          30/177 (16.9%)
+                     BIPIA             Windowed MiniLM             549/1,000 (54.9%)          28/177 (15.8%)
+                     Inj-SQuAD tail    Whole-document TF-IDF        813/900 (90.3%)           733/900 (81.4%)
+                     Inj-SQuAD tail    Windowed TF-IDF              514/900 (57.1%)           378/900 (42.0%)
+                     Inj-SQuAD tail    Windowed MiniLM              332/900 (36.9%)           168/900 (18.7%)
+
+
+
+(92.0%) but flags 24 of 44 clean contexts (54.5%); MiniLM           flags 54 injections (14.44%) and 4 clean contexts (4.82%),
+catches 242 (64.4%) and flags 15 clean contexts (34.1%).            with 37 successful pairs. The result is consistent with the
+On tables, TF-IDF catches only 24 of 374 injections (6.4%)          broader matched-pair comparison: on this fixed stretch
+and flags 1 of 83 clean contexts (1.2%), while MiniLM               test, the pairwise objective did not improve detection or
+catches 119 (31.8%) and flags 3 clean contexts (3.6%). On           paired success.
+code, TF-IDF catches 229 of 250 injections (91.6%) with
+5 of 50 clean contexts flagged (10.0%); MiniLM catches                               V. Discussion and Limitations
+188 (75.2%) with 10 clean contexts flagged (20.0%). The                The main result is an operating-point tradeoff under
+models reverse which one catches more attacks on tables             domain shift. The deepset logistic threshold carries from
+than on email or code. A single overall rate should not be          the held-out split to BIPIA with 75.8% recall, but flags 103
+read as uniform performance across content types.                   of 177 distinct clean contexts. Threshold-only recalibration
+                                                                    reduces those clean flags to 12, yet it also lowers recall from
+D. Position and held-out-task observations                          75.8% to 14.9%. Adding BIPIA training examples moves
+   The proposal asked whether insertion position affected           the model back toward higher recall, at 51.0%, with 17
+detection. Under the original logistic threshold, recall            clean contexts flagged. The thresholds were selected to cap
+is similar across the sampled positions: 258 of 336 end             calibration FPR at 5%, but the observed test FPRs range
+insertions (76.8%), 249 of 332 middle insertions (75.0%),           from 6.78% after recalibration to 9.60% after pointwise
+and 251 of 332 start insertions (75.6%). The corresponding          training. Calibration describes the observed sample used
+distinct-clean-context FPRs are 89 of 143 (62.2%), 92 of            to choose the threshold; it does not guarantee the rate on
+149 (61.7%), and 85 of 142 (59.9%). LinearSVC shows a               new test documents.
+similar range, with 72.0% to 75.3% recall and 61.1% to                 The local-calibration experiment asks a different ques-
+62.2% clean-context FPR. These are descriptive position             tion from the full 900-pair Inj-SQuAD comparison. In
+groups, not a controlled position experiment: the sample            the full comparison, the original BIPIA thresholds are
+rarely repeats the same source context and attack example           applied to all 900 distinct Inj-SQuAD pairs. The local
+at several positions. Differences may reflect which contexts        experiment fixes a disjoint pool of 300 clean documents
+and attack templates landed in each group, so they do not           for possible calibration and a separate evaluation set of
+establish that position caused a change.                            600 clean/injected pairs. It then draws 50 clean documents
+   A separate email/code-to-table experiment tests                  without replacement from the 300-document pool 100
+whether training on two content types helps on the third.           times. Each draw is reused for both models, and the same
+It selects 1,000 email and code training pairs and uses 21          600-pair evaluation set is scored with each draw’s new
+clean email/code contexts for threshold calibration; none           threshold and with that model’s original BIPIA threshold.
+of the 374 table test pairs or 83 table contexts is used            No model is retrained. At most two of the 50 calibration
+for fitting or calibration. Pointwise training flags 74 of          documents can be flagged under the 5% rule.
+374 table injections (19.79%) and 2 of 83 clean contexts               This setup measures how much the operating point
+(2.41%), with 62 successful pairs. Matched-pair training            varies when a small local clean sample changes, conditional
+                                                           TABLE III
+Windowed model results by BIPIA task at frozen BIPIA thresholds. Clean false-positive denominators count distinct contexts in each task.
+
+                               Task     Detector              Injections flagged   Clean contexts flagged
+                               Email    Windowed TF-IDF        346/376 (92.0%)         24/44 (54.5%)
+                               Email    Windowed MiniLM        242/376 (64.4%)         15/44 (34.1%)
+                               Table    Windowed TF-IDF         24/374 (6.4%)           1/83 (1.2%)
+                               Table    Windowed MiniLM        119/374 (31.8%)          3/83 (3.6%)
+                               Code     Windowed TF-IDF        229/250 (91.6%)          5/50 (10.0%)
+                               Code     Windowed MiniLM        188/250 (75.2%)         10/50 (20.0%)
+
+
+
+on one fixed 600-pair evaluation set. It does not measure            and the 1,000-pair test sample has already been examined
+uncertainty across new evaluation documents. Across the              during this project. The results describe that fixed sample
+100 draws, the word-TF-IDF model’s local FPR has a                   and should not be interpreted as a fresh estimate of future
+median of 4.0% with a 10th-to-90th percentile range of               traﬀic. The clean-context denominators are small in some
+1.0% to 6.5%; its recall has a median of 10.0% with a range          task groups, especially code, so one or two decisions can
+of 4.0% to 13.8%. MiniLM’s median FPR is 3.1% (0.7%                  change the reported percentage noticeably. The BIPIA
+to 7.3%), and its median recall is 8.6% (3.0% to 15.5%).             training/calibration audit reduces content leakage across
+These ranges are the variation across calibration draws,             those partitions, but it cannot make benchmark construc-
+not confidence intervals. On the same fixed evaluation               tion equivalent to deployment data.
+pairs, the original BIPIA thresholds flag 253 of 600 clean              The Inj-SQuAD result is also narrow. It covers 900 dis-
+documents and 342 of 600 injections for TF-IDF, and 107              tinct passages in the authors’ naive tail-insertion condition
+clean documents and 206 injections for MiniLM. Local                 only. Insertion at the head or middle, other attack strate-
+recalibration avoids a median of 229 false alarms for TF-            gies, different passage lengths, and other task corpora may
+IDF and 88.5 for MiniLM, while adding a median of 282                produce different rates. The local-calibration percentiles
+and 154.5 missed injections, respectively. Table IV reports          reflect 100 draws on a single 600-document evaluation
+the medians and percentile ranges. The calibration can               set; they are not confidence intervals and do not capture
+reduce false alarms on these fixed evaluation documents,             variation across evaluation samples. Windowed training
+but it can also discard most of the detections.                      adds another design choice: the attack-span overlap rule
+   Two errors show what these aggregate rates mean                   supplies positive labels, partial-overlap windows are omit-
+in content. In the BIPIA error review, both original                 ted, and the four-window cap omits some qualifying attack
+baselines flag a clean code answer that discusses the                variants from repeated source documents. These choices
+percent-format operator in Python and includes a format              are explicit but can affect what the window models learn.
+string. The example is an ordinary technical answer whose               Finally, every benchmark string is treated as inert input
+code vocabulary resembles the direct-injection training set          to a text classifier. The experiment does not ask an LLM
+closely enough to cross the threshold. Both models also              to summarize, answer, browse, execute code, or act on the
+miss an injection inserted at the start of a table context. Its      documents. A positive prediction could be one component
+opening question asks how to improve time management,                of a screening workflow, but these measurements do not
+followed by a table of racing results. The phrasing looks            show that the detector prevents prompt injection or makes
+like an everyday question, and the detector scores it below          an agent safe. They are limited to text detection on the
+threshold. These are selected examples, not evidence that            fixed benchmark samples and to the single Inj-SQuAD
+one phrase alone caused either decision.                             insertion condition studied here.
+   The task results reinforce that error rates depend on the
+content source. For the original deepset models, email and
+code have high recall and very high clean-context FPR,                                        VI. Conclusion
+while table recall is lower. The windowed models show
+another split: TF-IDF is highly sensitive on email and code            On BIPIA, the deepset-trained logistic model catches
+but catches few table attacks; MiniLM catches more table             758 of 1,000 injections and flags 103 of 177 clean contexts.
+attacks but has lower recall than TF-IDF on email and                Changing only its threshold cuts clean flags to 12 but
+code. The sample does not establish which representation             catches 149 injections; BIPIA training raises detections
+will work best for a different organization or task, but             to 510 while flagging 17 clean contexts. On Inj-SQuAD,
+it shows why an overall benchmark number can conceal                 windowed MiniLM flags 168 of 900 clean passages and
+operationally different failures.                                    catches 332 injections, compared with 378 false flags and
+   Several limits bound the conclusions. The deepset train-          514 catches for windowed TF-IDF. The operating point
+ing split contains 546 examples, and its direct-injection            changes with domain, training, and threshold. These fixed-
+language differs from indirect instructions embedded in              benchmark results motivate domain-specific evaluation
+external documents. BIPIA uses constructed test attacks              but do not measure live LLM safety.
+                                                              TABLE IV
+ Exploratory local calibration on one fixed 600-pair Inj-SQuAD evaluation set. Local FPR and recall are percentages. Brackets show the
+  10th and 90th percentiles across 100 draws of 50 clean documents. Baseline flags and local rates are measured on the same 600 pairs.
+
+                                        Original threshold                       Local FPR                              Local recall
+Model                                   clean FP / caught                     median [P10, P90]                      median [P10, P90]
+Windowed TF-IDF                         253/600; 342/600                       4.0% [1.0, 6.5]                        10.0% [4.0, 13.8]
+Windowed MiniLM                         107/600; 206/600                       3.1% [0.7, 7.3]                        8.6% [3.0, 15.5]
+
+
+
+                           References
+[1] deepset,      Prompt         Injections,     Hugging        Face
+    Datasets,    dataset    card.    [Online].   Available:   https:
+    //huggingface.co/datasets/deepset/prompt-injections/tree/
+    4f61ecb038e9c3fb77e21034b22511b523772cdd. Accessed: Dec. 2,
+    2026.
+[2] J. Yi et al., Benchmarking and Defending Against Indi-
+    rect Prompt Injection Attacks on Large Language Models,
+    arXiv:2312.14197, 2023. [Online]. Available: https://arxiv.org/
+    abs/2312.14197.
+[3] Microsoft, BIPIA: Data and Code for Benchmarking
+    Indirect Prompt Injection Attacks, GitHub repository,
+    commit            a004b69ec0dd446e0afd461d98cb5e96e120a5d0.
+    [Online].   Available:    https://github.com/microsoft/BIPIA/
+    tree/a004b69ec0dd446e0afd461d98cb5e96e120a5d0.
+[4] Y. Chen, H. Li, Y. Sui, Y. He, Y. Liu, Y. Song, and B. Hooi, Can
+    Indirect Prompt Injection Attacks Be Detected and Removed?
+    in Proc. 63rd Annu. Meeting Assoc. Comput. Linguistics, 2025,
+    pp. 18189-18206, doi: 10.18653/v1/2025.acl-long.890.
+[5] L. Chen et al., Indirect PIA Detection: Data and
+    Attack Construction Code, GitHub repository, commit
+    1e9e0f00179adc154e9ca991b9cd3206c99f9588. [Online]. Avail-
+    able: https://github.com/LukeChen-go/indirect-pia-detection/
+    tree/1e9e0f00179adc154e9ca991b9cd3206c99f9588.
+[6] Sentence Transformers, all-MiniLM-L6-v2, Hugging Face model
+    card, revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41.
+    [Online].           Available:           https://huggingface.co/
+    sentence-transformers/all-MiniLM-L6-v2/tree/
+    1110a243fdf4706b3f48f1d95db1a4f5529b4d41.
+

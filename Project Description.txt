@@ -1,0 +1,8 @@
+Present (in a written report of at least 6 type-written pages, template below) results of a topic
+of interest related to AI for cybersecurity (could be on any one of the topics covered in class or
+related ones, e.g., even AI security in autonomous driving, security of LLM/ChatGPT). Note that
+the project should go beyond the example implementations and datasets covered in class. The
+report should be self-contained. One significant component of the project will be on
+implementation of AI approaches. So you are expected to submit your implementation code
+too (python notebook). Each student will discuss the findings in an oral presentation in the last
+lecture of the semester

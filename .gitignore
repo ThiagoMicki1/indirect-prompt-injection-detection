@@ -1,0 +1,8 @@
+# Local working and generated files
+/tmp/
+/presentation/~$*
+__pycache__/
+*.py[cod]
+
+# Third-party course slides are kept local in this public repository
+/Class-powerpoints/
